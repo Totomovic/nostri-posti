@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Noi ❤️</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body, html { height: 100%; width: 100%; background: #f6f7f9; color: #1f242b; }
+
+    /* Layout Home: Mappa sopra + Sezioni Mappa / Posti sotto */
+    .app-shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden; }
+
+    .map-wrap { position: relative; height: 54vh; min-height: 260px; width: 100%; flex-shrink: 0; }
+    #map { height: 100%; width: 100%; z-index: 1; }
+
+    .top-bar {
+      position: absolute; top: 12px; left: 12px; right: 12px; z-index: 500;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      pointer-events: none;
+    }
+    .brand-pill, .btn-logout, .btn-add {
+      background: rgba(255,255,255,0.96); border: none; border-radius: 999px;
+      padding: 8px 14px; font-size: 13px; font-weight: 600;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.14); pointer-events: auto; cursor: pointer;
+    }
+    .btn-add { background: #e63946; color: #fff; }
+    .btn-logout { color: #555; }
+
+    /* Barra sezioni Mappa / Posti */
+    .tabs-bar {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      padding: 10px 14px; background: #fff; border-bottom: 1px solid #e6e8ec;
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      padding: 10px; border-radius: 12px; border: 1px solid #e2e5ea;
+      background: #f6f7f9; color: #444; font-size: 14px; font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: #1f242b; color: #fff; border-color: #1f242b; }
+
+    /* Contenuto inferiore */
+    .section-panel { flex: 1; overflow-y: auto; padding: 14px; }
+    .map-hint {
+      background: #fff; border: 1px solid #e6e8ec; border-radius: 14px;
+      padding: 14px; font-size: 14px; color: #555; line-height: 1.45;
+    }
+
+    .places-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 24px; }
+    .place-card {
+      display: flex; gap: 12px; align-items: center;
+      background: #fff; border: 1px solid #e6e8ec; border-radius: 14px;
+      padding: 10px; cursor: pointer;
+    }
+    .place-card img {
+      width: 68px; height: 68px; object-fit: cover; border-radius: 10px; flex-shrink: 0;
+    }
+    .place-meta { flex: 1; min-width: 0; }
+    .place-meta h3 { font-size: 15px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .place-meta p { font-size: 12px; color: #666; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .place-meta small { font-size: 11px; color: #888; }
+    .empty-state { text-align: center; color: #777; padding: 28px 12px; font-size: 14px; }
+
+    .btn-delete {
+      background: #fff0f1; color: #e63946; border: 1px solid #f7c7cb;
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer; flex-shrink: 0;
+    }
+    .popup-card .btn-delete { margin-top: 8px; width: 100%; }
+
+    /* Modali */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.52); z-index: 2000;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal {
+      background: #fff; width: 100%; max-width: 390px; border-radius: 18px;
+      padding: 22px; box-shadow: 0 12px 32px rgba(0,0,0,0.22); max-height: 90vh; overflow-y: auto;
+    }
+    .modal h2 { margin-bottom: 14px; font-size: 19px; }
+    .input {
+      width: 100%; padding: 11px 12px; margin-bottom: 10px;
+      border: 1px solid #d7dbe0; border-radius: 10px; font-size: 14px;
+    }
+    .coords-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn {
+      width: 100%; padding: 12px; border: none; border-radius: 10px;
+      background: #e63946; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer;
+    }
+    .btn-secondary { background: #eef0f3; color: #333; margin-top: 8px; }
+    .btn-ghost { background: #fff; color: #1f242b; border: 1px solid #d7dbe0; margin-bottom: 10px; font-size: 13px; padding: 9px; }
+    .btn:disabled { opacity: 0.6; }
+
+    .popup-card { text-align: center; min-width: 180px; }
+    .popup-card img { width: 100%; max-height: 160px; object-fit: cover; border-radius: 8px; margin-bottom: 6px; }
+    .popup-card h3 { font-size: 14px; margin-bottom: 2px; }
+    .popup-card p { font-size: 12px; color: #666; }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="map-wrap">
+      <div class="top-bar hidden" id="topBar">
+        <div class="brand-pill">Noi ❤️</div>
+        <div style="display:flex; gap:6px;">
+          <button class="btn-add" onclick="openAddModal(map ? map.getCenter() : null)">+ Aggiungi</button>
+          <button class="btn-logout" onclick="logout()">Esci</button>
+        </div>
+      </div>
+      <div id="map"></div>
+    </div>
+
+    <div class="tabs-bar hidden" id="tabsBar">
+      <button class="tab-btn active" id="tabMap" onclick="switchTab('map')">Mappa</button>
+      <button class="tab-btn" id="tabPlaces" onclick="switchTab('places')">Posti (<span id="placesCount">0</span>)</button>
+    </div>
+
+    <div class="section-panel hidden" id="panelMap">
+      <div class="map-hint">
+        Tocca un punto sulla mappa per aggiungere un ricordo lì, oppure usa <strong>+ Aggiungi</strong> per scegliere coordinate o la tua posizione GPS e vederlo comparire sia qui sia nell'elenco <strong>Posti</strong>.
+      </div>
+    </div>
+
+    <div class="section-panel hidden" id="panelPlaces">
+      <div class="places-list" id="placesList"></div>
+    </div>
+  </div>
+
+  <!-- Modale Login -->
+  <div class="modal-overlay" id="loginModal">
+    <div class="modal">
+      <h2>Noi ❤️</h2>
+      <input type="email" id="email" class="input" placeholder="Email">
+      <input type="password" id="password" class="input" placeholder="Password">
+      <button class="btn" onclick="login()">Accedi</button>
+      <p id="loginError" style="color:#e63946; font-size:13px; margin-top:10px;"></p>
+    </div>
+  </div>
+
+  <!-- Modale Aggiungi Posto -->
+  <div class="modal-overlay hidden" id="addModal">
+    <div class="modal">
+      <h2>Nuovo posto 📍</h2>
+      <input type="text" id="placeTitle" class="input" placeholder="Nome del posto">
+      <input type="text" id="placeDesc" class="input" placeholder="Una nota...">
+      <input type="date" id="placeDate" class="input">
+      <div class="coords-row">
+        <input type="number" step="any" id="placeLat" class="input" placeholder="Latitudine">
+        <input type="number" step="any" id="placeLng" class="input" placeholder="Longitudine">
+      </div>
+      <button type="button" class="btn btn-ghost" onclick="useCurrentLocation()">Usa la mia posizione attuale</button>
+      <input type="file" id="placePhoto" class="input" accept="image/*">
+      <button class="btn" id="saveBtn" onclick="savePlace()">Salva in Mappa e Posti</button>
+      <button class="btn btn-secondary" onclick="closeAddModal()">Annulla</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="app.js"></script>
+</body>
+</html>
