@@ -6,6 +6,7 @@ const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 let map;
 let currentUser = null;
 let placesCache = [];
+let selectedCoords = null;
 const markersById = new Map();
 
 window.onload = async () => {
@@ -46,7 +47,7 @@ async function login() {
 
   const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
   if (error) {
-    errorEl.textContent = 'Credenziali non valide.';
+    errorEl.textContent = `Credenziali non valide (${error.message}).`;
     return;
   }
   handleLoginSuccess(data.user);
@@ -144,10 +145,18 @@ function focusPlace(id) {
 
 function openAddModal(coords) {
   document.getElementById('placeDate').valueAsDate = new Date();
-  if (coords) {
-    document.getElementById('placeLat').value = Number(coords.lat).toFixed(6);
-    document.getElementById('placeLng').value = Number(coords.lng).toFixed(6);
+  document.getElementById('placeAddress').value = '';
+  document.getElementById('geoStatus').textContent = '';
+
+  if (coords && typeof coords.lat === 'number' && typeof coords.lng === 'number') {
+    selectedCoords = { lat: coords.lat, lng: coords.lng, label: '' };
+    document.getElementById('geoStatus').textContent =
+      `Posizione impostata (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}) — puoi anche scrivere una via qui sopra.`;
+    reverseGeocode(coords.lat, coords.lng);
+  } else {
+    selectedCoords = null;
   }
+
   document.getElementById('addModal').classList.remove('hidden');
 }
 
@@ -155,20 +164,87 @@ function closeAddModal() {
   document.getElementById('addModal').classList.add('hidden');
   document.getElementById('placeTitle').value = '';
   document.getElementById('placeDesc').value = '';
+  document.getElementById('placeAddress').value = '';
+  document.getElementById('geoStatus').textContent = '';
   document.getElementById('placePhoto').value = '';
+  selectedCoords = null;
+}
+
+async function geocodeAddress() {
+  const query = document.getElementById('placeAddress').value.trim();
+  const statusEl = document.getElementById('geoStatus');
+  const btn = document.getElementById('searchAddrBtn');
+
+  if (!query) {
+    statusEl.textContent = 'Scrivi prima una via o un luogo.';
+    return;
+  }
+
+  btn.disabled = true;
+  statusEl.textContent = 'Cerco le coordinate...';
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=it&q=${encodeURIComponent(query)}`;
+    const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if (!res.ok) throw new Error('Servizio di ricerca non disponibile');
+
+    const results = await res.json();
+    if (!results.length) {
+      selectedCoords = null;
+      statusEl.textContent = 'Indirizzo non trovato: prova ad aggiungere città o CAP.';
+      return;
+    }
+
+    const hit = results[0];
+    selectedCoords = {
+      lat: parseFloat(hit.lat),
+      lng: parseFloat(hit.lon),
+      label: hit.display_name
+    };
+    statusEl.textContent = `Trovato: ${hit.display_name}`;
+  } catch (err) {
+    statusEl.textContent = 'Errore ricerca via: ' + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function reverseGeocode(lat, lng) {
+  const inputEl = document.getElementById('placeAddress');
+  const statusEl = document.getElementById('geoStatus');
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`;
+    const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.display_name && !inputEl.value) {
+      inputEl.value = data.display_name;
+      selectedCoords = { lat, lng, label: data.display_name };
+      statusEl.textContent = 'Indirizzo rilevato dalla mappa.';
+    }
+  } catch (_) {
+    // Ignora errori silenziosi del reverse geocoding
+  }
 }
 
 function useCurrentLocation() {
+  const statusEl = document.getElementById('geoStatus');
   if (!navigator.geolocation) {
     alert('Geolocalizzazione non supportata su questo dispositivo.');
     return;
   }
+  statusEl.textContent = 'Rilevo GPS...';
   navigator.geolocation.getCurrentPosition(
     (pos) => {
-      document.getElementById('placeLat').value = pos.coords.latitude.toFixed(6);
-      document.getElementById('placeLng').value = pos.coords.longitude.toFixed(6);
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      selectedCoords = { lat, lng, label: 'Posizione attuale' };
+      statusEl.textContent = `GPS impostato (${lat.toFixed(5)}, ${lng.toFixed(5)}).`;
+      reverseGeocode(lat, lng);
     },
-    () => alert('Impossibile leggere la posizione GPS.')
+    () => {
+      statusEl.textContent = 'Impossibile leggere la posizione GPS.';
+    }
   );
 }
 
@@ -195,13 +271,16 @@ async function savePlace() {
   const title = document.getElementById('placeTitle').value.trim();
   const description = document.getElementById('placeDesc').value.trim();
   const date = document.getElementById('placeDate').value;
-  const lat = parseFloat(document.getElementById('placeLat').value);
-  const lng = parseFloat(document.getElementById('placeLng').value);
+  const address = document.getElementById('placeAddress').value.trim();
   const fileInput = document.getElementById('placePhoto');
   const saveBtn = document.getElementById('saveBtn');
 
-  if (!title || Number.isNaN(lat) || Number.isNaN(lng) || !fileInput.files.length) {
-    alert('Inserisci titolo, coordinate (o posizione GPS) e foto.');
+  if (!selectedCoords && address) {
+    await geocodeAddress();
+  }
+
+  if (!title || !selectedCoords || Number.isNaN(selectedCoords.lat) || Number.isNaN(selectedCoords.lng) || !fileInput.files.length) {
+    alert('Inserisci titolo, una via (o usa GPS/mappa) e una foto.');
     return;
   }
 
@@ -225,8 +304,8 @@ async function savePlace() {
       title,
       description,
       date,
-      latitude: lat,
-      longitude: lng,
+      latitude: selectedCoords.lat,
+      longitude: selectedCoords.lng,
       photo_url: publicUrl,
       user_id: currentUser.id,
       author_name: currentUser.email.split('@')[0]
