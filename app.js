@@ -29,13 +29,17 @@ function initMap() {
 
 function switchTab(tab) {
   const isMap = tab === 'map';
+  const shell = document.getElementById('appShell');
+
   document.getElementById('tabMap').classList.toggle('active', isMap);
   document.getElementById('tabPlaces').classList.toggle('active', !isMap);
-  document.getElementById('panelMap').classList.toggle('hidden', !isMap);
-  document.getElementById('panelPlaces').classList.toggle('hidden', isMap);
 
-  if (isMap && map) {
-    setTimeout(() => map.invalidateSize(), 60);
+  shell.classList.toggle('mode-places', !isMap);
+  document.getElementById('panelPlaces').classList.toggle('hidden', isMap);
+  document.getElementById('mapChip').classList.toggle('hidden', !isMap);
+
+  if (map) {
+    setTimeout(() => map.invalidateSize(), 220);
   }
 }
 
@@ -63,8 +67,7 @@ function handleLoginSuccess(user) {
   document.getElementById('loginModal').classList.add('hidden');
   document.getElementById('topBar').classList.remove('hidden');
   document.getElementById('tabsBar').classList.remove('hidden');
-  document.getElementById('panelMap').classList.remove('hidden');
-  setTimeout(() => map.invalidateSize(), 80);
+  switchTab('map');
   loadPlaces();
 }
 
